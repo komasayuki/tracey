@@ -48,6 +48,14 @@ fn unknown_rule_reference_from_error(error: &ValidationError) -> Option<(String,
     Some((rule_id, reference))
 }
 
+fn status_is_fully_covered(status: &StatusResponse) -> bool {
+    status.impls.is_empty()
+        || status
+            .impls
+            .iter()
+            .all(|s| s.covered_rules == s.impl_total_rules)
+}
+
 /// Shared query client used by both MCP and CLI.
 #[derive(Clone)]
 pub struct QueryClient {
@@ -88,16 +96,23 @@ impl QueryClient {
 
     /// Get coverage status for all specs/implementations
     pub async fn status(&self) -> String {
+        self.status_with_coverage().await.0
+    }
+
+    /// Get coverage status and whether every implementation requirement is covered.
+    pub async fn status_with_coverage(&self) -> (String, bool) {
         // Fetch status first to establish a single connection/startup path.
         // Running status+config concurrently on a cold client can race daemon
         // autostart and introduce extra startup delays.
         let status_result = self.client.status().await;
         let config_result = self.client.config().await;
 
-        let output = match status_result {
+        let (output, fully_covered) = match status_result {
             Ok(status) => {
+                let fully_covered = status_is_fully_covered(&status);
+
                 if status.impls.is_empty() {
-                    return "No specs configured".to_string();
+                    return ("No specs configured".to_string(), fully_covered);
                 }
 
                 let mut output = String::new();
@@ -192,12 +207,12 @@ impl QueryClient {
                     "tracey_unmapped to see which source files have no requirement references",
                 ));
 
-                output
+                (output, fully_covered)
             }
-            Err(e) => format!("Error: {e}"),
+            Err(e) => (format!("Error: {e}"), false),
         };
 
-        self.with_config_banner(output).await
+        (self.with_config_banner(output).await, fully_covered)
     }
 
     /// Get rules without implementation references
@@ -776,11 +791,43 @@ fn format_validation_result(result: &tracey_proto::ValidationResult) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_rule_info, format_validation_result};
+    use super::{format_rule_info, format_validation_result, status_is_fully_covered};
     use tracey_core::parse_rule_id;
     use tracey_proto::{
-        ApiCodeRef, RuleCoverage, RuleInfo, ValidationError, ValidationErrorCode, ValidationResult,
+        ApiCodeRef, ImplStatus, RuleCoverage, RuleInfo, StatusResponse, ValidationError,
+        ValidationErrorCode, ValidationResult,
     };
+
+    #[test]
+    fn status_requires_all_implementation_requirements_to_be_covered() {
+        let fully_covered = StatusResponse {
+            impls: vec![ImplStatus {
+                spec: "spec".to_string(),
+                impl_name: "impl".to_string(),
+                total_rules: 2,
+                impl_total_rules: 2,
+                verify_total_rules: 2,
+                covered_rules: 2,
+                stale_rules: 0,
+                verified_rules: 0,
+            }],
+        };
+        assert!(status_is_fully_covered(&fully_covered));
+
+        let partially_covered = StatusResponse {
+            impls: vec![ImplStatus {
+                covered_rules: 1,
+                stale_rules: 1,
+                ..fully_covered.impls[0].clone()
+            }],
+        };
+        assert!(!status_is_fully_covered(&partially_covered));
+    }
+
+    #[test]
+    fn status_with_no_specs_is_considered_covered() {
+        assert!(status_is_fully_covered(&StatusResponse { impls: vec![] }));
+    }
 
     #[test]
     fn stale_validation_output_is_concise() {
