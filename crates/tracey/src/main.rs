@@ -416,36 +416,43 @@ async fn main() -> Result<()> {
                 default_filter: "tracey=info",
             })?;
 
-            let output = match query {
-                QueryCommand::Status => query_client.status().await,
-                QueryCommand::Uncovered { spec_impl, prefix } => {
+            let (output, successful) = match query {
+                QueryCommand::Status => query_client.status_with_coverage().await,
+                QueryCommand::Uncovered { spec_impl, prefix } => (
                     query_client
                         .uncovered(spec_impl.as_deref(), prefix.as_deref())
-                        .await
-                }
-                QueryCommand::Untested { spec_impl, prefix } => {
+                        .await,
+                    true,
+                ),
+                QueryCommand::Untested { spec_impl, prefix } => (
                     query_client
                         .untested(spec_impl.as_deref(), prefix.as_deref())
-                        .await
-                }
-                QueryCommand::Unmapped { spec_impl, path } => {
+                        .await,
+                    true,
+                ),
+                QueryCommand::Unmapped { spec_impl, path } => (
                     query_client
                         .unmapped(spec_impl.as_deref(), path.as_deref())
-                        .await
-                }
-                QueryCommand::Stale { spec_impl, prefix } => {
+                        .await,
+                    true,
+                ),
+                QueryCommand::Stale { spec_impl, prefix } => (
                     query_client
                         .stale(spec_impl.as_deref(), prefix.as_deref())
-                        .await
-                }
-                QueryCommand::Rule { rule_ids } => query_client.rules(&rule_ids).await,
-                QueryCommand::Config => query_client.config().await,
+                        .await,
+                    true,
+                ),
+                QueryCommand::Rule { rule_ids } => (query_client.rules(&rule_ids).await, true),
+                QueryCommand::Config => (query_client.config().await, true),
                 QueryCommand::Validate { spec_impl } => {
-                    query_client.validate(spec_impl.as_deref()).await
+                    (query_client.validate(spec_impl.as_deref()).await, true)
                 }
             };
 
             println!("{}", output);
+            if !successful {
+                std::process::exit(1);
+            }
             Ok(())
         }
     }

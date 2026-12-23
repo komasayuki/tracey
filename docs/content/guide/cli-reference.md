@@ -93,6 +93,8 @@ Query coverage data from the terminal. These commands connect to the daemon (aut
 ### `tracey query status`
 
 Coverage overview showing percentages for all spec/implementation pairs.
+Exits with a non-zero status if any implementation requirement is uncovered or stale.
+Projects with no configured specs exit successfully.
 
 ```
 tracey query status [ROOT]
